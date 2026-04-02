@@ -1,0 +1,270 @@
+openapi: 3.0.3
+info:
+  title: POS Integrator API
+  description: |
+    API для интеграции с POS-системами iiko Cloud и R-Keeper.  
+    Позволяет добавлять рестораны и получать актуальный статус столов в реальном времени.
+  version: "1.0.0"
+
+servers:
+  - url: http://localhost:8080
+    description: Локальный сервер
+  - url: https://api.pos-integrator.example.com
+    description: Production
+
+paths:
+  /api/restaurants:
+    post:
+      summary: Добавить новый ресторан
+      tags:
+        - Restaurants
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestaurantRequest"
+      responses:
+        "201":
+          description: Ресторан успешно создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Restaurant"
+        "400":
+          description: Неверный формат запроса
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadRequestError"
+
+        "409":
+          description: Ресторан уже существует
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictError"
+
+  /api/restaurants/{id}/status:
+    get:
+      summary: Получить статус столов ресторана
+      tags:
+        - Status
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            example: 1
+      responses:
+        "200":
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TableStatusResponse"
+        "400":
+          description: Неверный параметр
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+
+        "404":
+          description: Ресторан не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFoundError"
+
+        "502":
+          description: Ошибка внешнего API
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalApiError"
+
+components:
+  schemas:
+    PosType:
+      type: string
+      enum: [IIKO, RKEEPER]
+      example: "RKEEPER"
+
+    RestaurantRequest:
+      type: object
+      required:
+        - externalId
+        - posType
+        - totalTables
+      properties:
+        externalId:
+          type: string
+          example: "199990246"
+        posType:
+          $ref: "#/components/schemas/PosType"
+        totalTables:
+          type: integer
+          minimum: 1
+          example: 15
+
+    Restaurant:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        externalId:
+          type: string
+          example: "199990246"
+        posType:
+          $ref: "#/components/schemas/PosType"
+        totalTables:
+          type: integer
+          example: 15
+        createdAt:
+          type: string
+          format: date-time
+
+    TableStatusResponse:
+      type: object
+      properties:
+        restaurantId:
+          type: integer
+          format: int64
+          example: 1
+        externalId:
+          type: string
+          example: "199990246"
+        posType:
+          $ref: "#/components/schemas/PosType"
+        totalTables:
+          type: integer
+          example: 15
+        freeTables:
+          type: integer
+          example: 9
+        occupiedTables:
+          type: integer
+          example: 6
+
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: "Bad Request"
+        message:
+          type: string
+          example: "Неверный формат запроса. Проверьте типы полей."
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-04-03T01:45:22.123456"
+    BadRequestError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: "Bad Request"
+        message:
+          type: string
+          example: "Неверный формат запроса. Проверьте типы полей."
+        timestamp:
+          type: string
+          format: date-time
+
+    ValidationError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: "Invalid Parameter Type"
+        message:
+          type: string
+          example: "Неверный тип параметра 'id'. Ожидался Long"
+        timestamp:
+          type: string
+          format: date-time
+
+    NotFoundError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 404
+        error:
+          type: string
+          example: "Restaurant Not Found"
+        message:
+          type: string
+          example: "Ресторан с id=1 не найден"
+        timestamp:
+          type: string
+          format: date-time
+
+    ConflictError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 409
+        error:
+          type: string
+          example: "Restaurant Already Exists"
+        message:
+          type: string
+          example: "Ресторан с externalId = '199990246' уже существует"
+        timestamp:
+          type: string
+          format: date-time
+
+    ExternalApiError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 502
+        error:
+          type: string
+          example: "External API Error"
+        message:
+          type: string
+          example: "Ошибка при обращении к iiko"
+        timestamp:
+          type: string
+          format: date-time
+
+    InternalError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 500
+        error:
+          type: string
+          example: "Internal Server Error"
+        message:
+          type: string
+          example: "Произошла неожиданная ошибка"
+        timestamp:
+          type: string
+          format: date-time
+
+tags:
+  - name: Restaurants
+    description: Управление ресторанами
+  - name: Status
+    description: Получение статуса столов

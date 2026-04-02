@@ -14,11 +14,14 @@ import java.util.Map;
 @RequestMapping("/api")
 public class RkeeperMockController {
 
-    private final Map<Integer, Integer> totalTablesCache = Map.of(199990001, 10);
+    private final Map<Long, Integer> totalTablesCache = Map.of(
+            199990001L, 10,
+            199990246L, 12
+    );
 
     @PostMapping("/getTableList")
     public Map<String, Object> getTableList(@RequestBody Map<String, Object> req) {
-        int objectId = extractObjectId(req);
+        Long objectId = extractObjectId(req);
 
         Map<String, Object> resp = new HashMap<>();
         List<Map<String, Object>> tables = new ArrayList<>();
@@ -45,23 +48,52 @@ public class RkeeperMockController {
 
     @PostMapping("/getOrderList")
     public Map<String, Object> getOrderList(@RequestBody Map<String, Object> req) {
-        int objectId = extractObjectId(req);
+        Long objectId = extractObjectId(req);
 
         List<Map<String, Object>> orders = List.of(
                 Map.of("tableCode", 1, "isFinished", false, "isReserve", false),
                 Map.of("tableCode", 3, "isFinished", false, "isReserve", true),
-                Map.of("tableCode", 5, "isFinished", false, "isReserve", false)
+                Map.of("tableCode", 5, "isFinished", false, "isReserve", false),
+                Map.of("tableCode", 8, "isFinished", false, "isReserve", false)
         );
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("taskResponse", Map.of("orders", orders));
-        resp.put("responseCommon", Map.of("taskType", "GetOrderList", "objectId", objectId));
+        resp.put("responseCommon", Map.of(
+                "taskType", "GetOrderList",
+                "objectId", objectId,
+                "taskGuid", "mock-guid-" + System.currentTimeMillis()
+        ));
         return resp;
     }
 
-    private int extractObjectId(Map<String, Object> req) {
-        Map<String, Object> params = (Map<String, Object>) req.get("params");
-        Map<String, Object> sync = (Map<String, Object>) params.get("sync");
-        return (int) sync.get("objectId");
+    private Long extractObjectId(Map<String, Object> req) {
+        try {
+            Map<String, Object> params = (Map<String, Object>) req.get("params");
+            if (params == null) {
+                throw new IllegalArgumentException("Поле 'params' отсутствует");
+            }
+
+            Map<String, Object> sync = (Map<String, Object>) params.get("sync");
+            if (sync == null) {
+                throw new IllegalArgumentException("Поле 'sync' отсутствует");
+            }
+
+            Object objectIdObj = sync.get("objectId");
+            if (objectIdObj == null) {
+                throw new IllegalArgumentException("Поле 'objectId' отсутствует");
+            }
+
+            if (objectIdObj instanceof Number number) {
+                return number.longValue();
+            } else if (objectIdObj instanceof String str) {
+                return Long.parseLong(str);
+            } else {
+                throw new IllegalArgumentException("Неизвестный тип objectId: " + objectIdObj.getClass());
+            }
+
+        } catch (Exception e) {
+            throw new RuntimeException("Ошибка при извлечении objectId: " + e.getMessage(), e);
+        }
     }
 }

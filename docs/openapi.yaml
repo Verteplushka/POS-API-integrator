@@ -2,20 +2,21 @@ openapi: 3.0.3
 info:
   title: POS Integrator API
   description: |
-    API для интеграции с POS-системами iiko Cloud и R-Keeper.  
-    Позволяет добавлять рестораны и получать актуальный статус столов в реальном времени.
+    API сервиса интеграции с POS-системами iiko Cloud и R-Keeper White Server.  
+    Позволяет добавлять рестораны с параметрами авторизации и получать актуальный статус столов.
   version: "1.0.0"
 
 servers:
   - url: http://localhost:8080
-    description: Локальный сервер
+    description: Локальный сервер разработки
   - url: https://api.pos-integrator.example.com
-    description: Production
+    description: Production сервер
 
 paths:
   /api/restaurants:
     post:
       summary: Добавить новый ресторан
+      description: Создаёт ресторан с параметрами авторизации для выбранной POS-системы.
       tags:
         - Restaurants
       requestBody:
@@ -37,23 +38,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BadRequestError"
-
         "409":
-          description: Ресторан уже существует
+          description: Ресторан с таким externalId уже существует
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ConflictError"
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/restaurants/{id}/status:
     get:
-      summary: Получить статус столов ресторана
+      summary: Получить статус столов в ресторане
+      description: Возвращает текущее количество свободных и занятых столов.
       tags:
         - Status
       parameters:
         - name: id
           in: path
           required: true
+          description: ID ресторана
           schema:
             type: integer
             format: int64
@@ -66,25 +68,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/TableStatusResponse"
         "400":
-          description: Неверный параметр
+          description: Неверный формат параметра id
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ValidationError"
-
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Ошибка авторизации
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Ресторан не найден
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NotFoundError"
-
+                $ref: "#/components/schemas/ErrorResponse"
         "502":
-          description: Ошибка внешнего API
+          description: Ошибка при обращении к внешней POS-системе
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ExternalApiError"
+                $ref: "#/components/schemas/ErrorResponse"
 
 components:
   schemas:
@@ -99,16 +105,24 @@ components:
         - externalId
         - posType
         - totalTables
+        - authData
       properties:
         externalId:
           type: string
           example: "199990246"
+          description: Идентификатор ресторана в POS-системе
         posType:
           $ref: "#/components/schemas/PosType"
         totalTables:
           type: integer
           minimum: 1
           example: 15
+        authData:
+          type: string
+          example: "my-iiko-api-login-12345"
+          description: |
+            Для iiko — apiLogin  
+            Для R-Keeper — AggregatorAuthentication токен
 
     Restaurant:
       type: object
@@ -151,22 +165,6 @@ components:
           type: integer
           example: 6
 
-    ErrorResponse:
-      type: object
-      properties:
-        status:
-          type: integer
-          example: 400
-        error:
-          type: string
-          example: "Bad Request"
-        message:
-          type: string
-          example: "Неверный формат запроса. Проверьте типы полей."
-        timestamp:
-          type: string
-          format: date-time
-          example: "2026-04-03T01:45:22.123456"
     BadRequestError:
       type: object
       properties:
@@ -183,85 +181,22 @@ components:
           type: string
           format: date-time
 
-    ValidationError:
+    ErrorResponse:
       type: object
       properties:
         status:
           type: integer
-          example: 400
+          example: 401
         error:
           type: string
-          example: "Invalid Parameter Type"
+          example: "Authentication Error"
         message:
           type: string
-          example: "Неверный тип параметра 'id'. Ожидался Long"
+          example: "Для iiko ресторана не указан apiLogin (authData)"
         timestamp:
           type: string
           format: date-time
-
-    NotFoundError:
-      type: object
-      properties:
-        status:
-          type: integer
-          example: 404
-        error:
-          type: string
-          example: "Restaurant Not Found"
-        message:
-          type: string
-          example: "Ресторан с id=1 не найден"
-        timestamp:
-          type: string
-          format: date-time
-
-    ConflictError:
-      type: object
-      properties:
-        status:
-          type: integer
-          example: 409
-        error:
-          type: string
-          example: "Restaurant Already Exists"
-        message:
-          type: string
-          example: "Ресторан с externalId = '199990246' уже существует"
-        timestamp:
-          type: string
-          format: date-time
-
-    ExternalApiError:
-      type: object
-      properties:
-        status:
-          type: integer
-          example: 502
-        error:
-          type: string
-          example: "External API Error"
-        message:
-          type: string
-          example: "Ошибка при обращении к iiko"
-        timestamp:
-          type: string
-          format: date-time
-
-    InternalError:
-      type: object
-      properties:
-        status:
-          type: integer
-          example: 500
-        error:
-          type: string
-          example: "Internal Server Error"
-        message:
-          type: string
-          example: "Произошла неожиданная ошибка"
-        timestamp:
-          type: string
-          format: date-time
+          example: "2026-04-05T17:15:33.123456"
 
 tags:
   - name: Restaurants

@@ -1,12 +1,13 @@
-package edu.itmo.posintegrator;
+package edu.itmo.posintegrator.service;
 
 import edu.itmo.posintegrator.client.IikoClient;
 import edu.itmo.posintegrator.client.RkeeperClient;
-import edu.itmo.posintegrator.entity.PosType;
 import edu.itmo.posintegrator.entity.Restaurant;
+import edu.itmo.posintegrator.exception.AuthenticationException;
 import edu.itmo.posintegrator.exception.ExternalApiException;
 import edu.itmo.posintegrator.exception.RestaurantNotFoundException;
 import edu.itmo.posintegrator.repository.RestaurantRepository;
+import edu.itmo.posintegrator.util.Mapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -19,57 +20,95 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class TableStatusService {
-
     private final RestaurantRepository repository;
     private final IikoClient iikoClient;
     private final RkeeperClient rkeeperClient;
+    private final IikoAuthService iikoAuthService;
 
     private static final int BUFFER_MINUTES = 15;
     private static final int RESERVE_AHEAD_MINUTES = 60;
 
     public Map<String, Object> getFreeTables(Long restaurantId) {
-        Restaurant restaurant = repository.findById(restaurantId)
+        Restaurant r = repository.findById(restaurantId)
                 .orElseThrow(() -> new RestaurantNotFoundException(restaurantId));
 
         try {
-            int freeTables = (restaurant.getPosType() == PosType.IIKO)
-                    ? calculateFreeTablesIiko(restaurant)
-                    : calculateFreeTablesRkeeper(restaurant);
+            int freeTables = switch (r.getPosType()) {
+                case IIKO -> calculateFreeTablesIiko(r);
+                case RKEEPER -> calculateFreeTablesRkeeper(r);
+            };
 
             return Map.of(
-                    "restaurantId", restaurant.getId(),
-                    "externalId", restaurant.getExternalId(),
-                    "posType", restaurant.getPosType(),
-                    "totalTables", restaurant.getTotalTables(),
+                    "restaurantId", r.getId(),
+                    "externalId", r.getExternalId(),
+                    "posType", r.getPosType(),
+                    "totalTables", r.getTotalTables(),
                     "freeTables", freeTables,
-                    "occupiedTables", restaurant.getTotalTables() - freeTables
+                    "occupiedTables", r.getTotalTables() - freeTables
             );
 
         } catch (Exception e) {
-            log.error("Ошибка при получении статуса столов для ресторана {}", restaurantId, e);
+            log.error("Ошибка получения статуса столов для ресторана {}", restaurantId, e);
             throw new ExternalApiException("Не удалось получить данные от POS-системы: " + e.getMessage());
         }
     }
 
     private int calculateFreeTablesIiko(Restaurant r) {
-        Map<String, Object> response = iikoClient.getWorkload(r.getExternalId());
-
-        List<Map<String, Object>> reserves = getListOfMaps(response, "reserves");
-        if (reserves.isEmpty()) {
-            return r.getTotalTables();
+        String apiLogin = r.getAuthData();
+        if (apiLogin == null) {
+            throw new AuthenticationException("Для ресторана не указан apiLogin (iiko)");
         }
+
+        String token = iikoAuthService.getValidToken(apiLogin);
+        Map<String, Object> response = iikoClient.getWorkload(r.getExternalId(), token);
+
+        List<Map<String, Object>> reserves = Mapper.getListOfMaps(response, "reserves");
+        if (reserves.isEmpty()) return r.getTotalTables();
 
         Set<String> occupied = new HashSet<>();
         LocalDateTime now = LocalDateTime.now();
 
         for (Map<String, Object> reserve : reserves) {
             if (isReserveActiveNow(reserve, now)) {
-                List<String> tableIds = getListOfStrings(reserve, "tableIds");
-                occupied.addAll(tableIds);
+                occupied.addAll(Mapper.getListOfStrings(reserve, "tableIds"));
             }
         }
 
         return r.getTotalTables() - occupied.size();
+    }
+
+    private int calculateFreeTablesRkeeper(Restaurant r) {
+        String authToken = r.getAuthData();
+        if (authToken == null) {
+            throw new AuthenticationException("Для ресторана не указан authToken (R-Keeper)");
+        }
+
+        long objectId = Long.parseLong(r.getExternalId());
+
+        Map<String, Object> tableResp = rkeeperClient.getTableList(objectId, authToken);
+        Map<String, Object> orderResp = rkeeperClient.getOrderList(objectId, authToken);
+
+        List<Map<String, Object>> tables = Mapper.getListOfMaps(
+                Mapper.getMap(tableResp, "taskResponse"), "tables");
+
+        int totalTables = !tables.isEmpty() ? tables.size() : r.getTotalTables();
+
+        List<Map<String, Object>> orders = Mapper.getListOfMaps(
+                Mapper.getMap(orderResp, "taskResponse"), "orders");
+
+        Set<Integer> occupied = new HashSet<>();
+        LocalDateTime now = LocalDateTime.now();
+
+        for (Map<String, Object> order : orders) {
+            if (isOrderOccupyingTableNow(order, now)) {
+                Integer tableCode = (Integer) order.get("tableCode");
+                if (tableCode != null) {
+                    occupied.add(tableCode);
+                }
+            }
+        }
+
+        return totalTables - occupied.size();
     }
 
     private boolean isReserveActiveNow(Map<String, Object> reserve, LocalDateTime now) {
@@ -91,34 +130,6 @@ public class TableStatusService {
         }
     }
 
-    private int calculateFreeTablesRkeeper(Restaurant r) {
-        int objectId = Integer.parseInt(r.getExternalId());
-
-        Map<String, Object> tableResp = rkeeperClient.getTableList(objectId);
-        List<Map<String, Object>> tables = getListOfMaps(
-                getMap(tableResp, "taskResponse"), "tables");
-
-        int totalTables = !tables.isEmpty() ? tables.size() : r.getTotalTables();
-
-        Map<String, Object> orderResp = rkeeperClient.getOrderList(objectId);
-        List<Map<String, Object>> orders = getListOfMaps(
-                getMap(orderResp, "taskResponse"), "orders");
-
-        Set<Integer> occupied = new HashSet<>();
-        LocalDateTime now = LocalDateTime.now();
-
-        for (Map<String, Object> order : orders) {
-            if (isOrderOccupyingTableNow(order, now)) {
-                Integer tableCode = (Integer) order.get("tableCode");
-                if (tableCode != null) {
-                    occupied.add(tableCode);
-                }
-            }
-        }
-
-        return totalTables - occupied.size();
-    }
-
     private boolean isOrderOccupyingTableNow(Map<String, Object> order, LocalDateTime now) {
         Boolean isFinished = (Boolean) order.get("isFinished");
         if (Boolean.TRUE.equals(isFinished)) return false;
@@ -134,7 +145,7 @@ public class TableStatusService {
         if (createTimeStr == null) return false;
 
         try {
-            LocalDateTime reserveStart = parseFlexibleDateTime(createTimeStr);
+            LocalDateTime reserveStart = Mapper.parseFlexibleDateTime(createTimeStr);
 
             if (durationStr == null || durationStr.isBlank()) {
                 return reserveStart.isBefore(now.plusMinutes(RESERVE_AHEAD_MINUTES));
@@ -166,39 +177,5 @@ public class TableStatusService {
             log.warn("Ошибка расчёта продолжительности: {}", durationStr);
             return true;
         }
-    }
-
-    private LocalDateTime parseFlexibleDateTime(String timeStr) {
-        if (timeStr.contains("T")) {
-            if (timeStr.contains(".")) {
-                timeStr = timeStr.substring(0, timeStr.indexOf("."));
-            }
-            return LocalDateTime.parse(timeStr, DateTimeFormatter.ISO_LOCAL_DATE_TIME);
-        }
-        return LocalDateTime.parse(timeStr, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-    }
-
-    private List<Map<String, Object>> getListOfMaps(Map<String, Object> map, String key) {
-        Object value = map != null ? map.get(key) : null;
-        if (value instanceof List<?> list) {
-            return (List<Map<String, Object>>) list;
-        }
-        return Collections.emptyList();
-    }
-
-    private List<String> getListOfStrings(Map<String, Object> map, String key) {
-        Object value = map != null ? map.get(key) : null;
-        if (value instanceof List<?> list) {
-            return (List<String>) list;
-        }
-        return Collections.emptyList();
-    }
-
-    private Map<String, Object> getMap(Map<String, Object> map, String key) {
-        Object value = map != null ? map.get(key) : null;
-        if (value instanceof Map<?, ?> m) {
-            return (Map<String, Object>) m;
-        }
-        return Collections.emptyMap();
     }
 }

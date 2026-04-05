@@ -82,7 +82,14 @@ public class GlobalExceptionHandler {
             if (originalMessage.contains("from String")) {
                 return originalMessage.substring(originalMessage.indexOf("from String"));
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            log.error("ExtractFieldError occurred");
+        }
         return "Неверный формат запроса";
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException e) {
+        return buildError(HttpStatus.UNAUTHORIZED, "Authentication Error", e.getMessage());
     }
 }

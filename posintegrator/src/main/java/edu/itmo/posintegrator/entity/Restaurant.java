@@ -2,8 +2,11 @@ package edu.itmo.posintegrator.entity;
 
 // Restaurant.java
 
+import edu.itmo.posintegrator.util.EncryptionConverter;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -25,6 +28,10 @@ public class Restaurant {
 
     @Column(name = "total_tables", nullable = false)
     private Integer totalTables;
+
+    @Column(name = "auth_data")
+    @Convert(converter = EncryptionConverter.class)
+    private String authData;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();

@@ -2,21 +2,18 @@ openapi: 3.0.3
 info:
   title: POS Integrator API
   description: |
-    API сервиса интеграции с POS-системами iiko Cloud и R-Keeper White Server.  
-    Позволяет добавлять рестораны с параметрами авторизации и получать актуальный статус столов.
+    API для интеграции с POS-системами iiko Cloud и R-Keeper.  
+    Позволяет добавлять рестораны и получать актуальный статус столов в реальном времени.
   version: "1.0.0"
 
 servers:
   - url: http://localhost:8080
-    description: Локальный сервер разработки
-  - url: https://api.pos-integrator.example.com
-    description: Production сервер
+    description: Локальный сервер
 
 paths:
   /api/restaurants:
     post:
       summary: Добавить новый ресторан
-      description: Создаёт ресторан с параметрами авторизации для выбранной POS-системы.
       tags:
         - Restaurants
       requestBody:
@@ -39,23 +36,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/BadRequestError"
         "409":
-          description: Ресторан с таким externalId уже существует
+          description: Ресторан уже существует
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ConflictError"
 
   /api/restaurants/{id}/status:
     get:
-      summary: Получить статус столов в ресторане
-      description: Возвращает текущее количество свободных и занятых столов.
+      summary: Получить статус столов ресторана
       tags:
         - Status
       parameters:
         - name: id
           in: path
           required: true
-          description: ID ресторана
           schema:
             type: integer
             format: int64
@@ -68,29 +63,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/TableStatusResponse"
         "400":
-          description: Неверный формат параметра id
+          description: Неверный параметр
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ValidationError"
+
         "401":
           description: Ошибка авторизации
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: '#/components/schemas/AuthenticationError'
+
         "404":
           description: Ресторан не найден
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/NotFoundError"
+
         "502":
-          description: Ошибка при обращении к внешней POS-системе
+          description: Ошибка внешнего API
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ExternalApiError"
 
 components:
   schemas:
@@ -139,6 +137,9 @@ components:
         totalTables:
           type: integer
           example: 15
+        authData:
+          type: string
+          example: "my-iiko-api-login-12345"
         createdAt:
           type: string
           format: date-time
@@ -165,6 +166,22 @@ components:
           type: integer
           example: 6
 
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: "Bad Request"
+        message:
+          type: string
+          example: "Неверный формат запроса. Проверьте типы полей."
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-04-03T01:45:22.123456"
     BadRequestError:
       type: object
       properties:
@@ -181,7 +198,71 @@ components:
           type: string
           format: date-time
 
-    ErrorResponse:
+    ValidationError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: "Invalid Parameter Type"
+        message:
+          type: string
+          example: "Неверный тип параметра 'id'. Ожидался Long"
+        timestamp:
+          type: string
+          format: date-time
+
+    NotFoundError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 404
+        error:
+          type: string
+          example: "Restaurant Not Found"
+        message:
+          type: string
+          example: "Ресторан с id=1 не найден"
+        timestamp:
+          type: string
+          format: date-time
+
+    ConflictError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 409
+        error:
+          type: string
+          example: "Restaurant Already Exists"
+        message:
+          type: string
+          example: "Ресторан с externalId = '199990246' уже существует"
+        timestamp:
+          type: string
+          format: date-time
+
+    ExternalApiError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 502
+        error:
+          type: string
+          example: "External API Error"
+        message:
+          type: string
+          example: "Ошибка при обращении к iiko"
+        timestamp:
+          type: string
+          format: date-time
+
+    AuthenticationError:
       type: object
       properties:
         status:
